@@ -114,6 +114,29 @@ class APITests(unittest.TestCase):
 
 
 class ScreeningTests(unittest.TestCase):
+    def test_unusable_closing_price_excludes_candidate(self):
+        for code, value in [("56780", 100), ("12340", None), ("12340", "garbage"),
+                            ("12340", "inf"), ("12340", "-inf"), ("12340", 0), ("12340", -1)]:
+            with self.subTest(code=code, value=value):
+                result, _ = self.run_screen(prices=pd.DataFrame([{"Code": code, "C": value}]))
+                self.assertTrue(result.empty)
+
+    def test_identical_price_and_company_rows_are_not_double_counted(self):
+        result, _ = self.run_screen(
+            prices=pd.DataFrame([{"Code": "12340", "C": value} for value in ("100", 100)]),
+            info=pd.DataFrame([{"Code": "12340", "CoName": "会社"}] * 2),
+        )
+        self.assertEqual(result["Code"].tolist(), ["12340"])
+        self.assertEqual(result["Price"].tolist(), [100])
+
+    def test_conflicting_rows_fail_instead_of_choosing_arbitrarily(self):
+        for kwargs in (
+            {"prices": pd.DataFrame([{"Code": "12340", "C": value} for value in (100, 101)])},
+            {"info": pd.DataFrame([{"Code": "12340", "CoName": value} for value in ("A", "B")])},
+        ):
+            with self.subTest(source=list(kwargs)), self.assertRaises(pd.errors.MergeError):
+                self.run_screen(**kwargs)
+
     def run_screen(self, now=None, prev=None, prices=None, info=None, valuation=None):
         now = pd.DataFrame([financial()]) if now is None else now
         prev = pd.DataFrame([financial(sales="100", op="20", year=2025)]) if prev is None else prev
