@@ -181,7 +181,10 @@ def screen():
     prices_df = prices_df.rename(columns={"C": "Price"})
     prices_df["Price"] = pd.to_numeric(prices_df["Price"], errors="coerce")
 
-    df = df.merge(prices_df[["Code", "Price"]], on="Code", how="left")
+    prices_df["Price"] = prices_df["Price"].replace([float("inf"), -float("inf")], float("nan"))
+    valid_prices = prices_df.loc[prices_df["Price"].gt(0), ["Code", "Price"]].drop_duplicates()
+    df = df.merge(valid_prices, on="Code", how="left", validate="many_to_one")
+    print(f"  有効な終値がないため除外: {df['Price'].isna().sum()}件")
 
     # 会社名取得
     print("=== 会社情報取得 ===")
@@ -189,7 +192,8 @@ def screen():
     if info_df.empty:
         raise RuntimeError("会社情報データを取得できませんでした")
     require_columns(info_df, ["Code", "CoName"], "listed issue master")
-    df = df.merge(info_df[["Code", "CoName"]].rename(columns={"CoName": "CompanyName"}), on="Code", how="left")
+    companies = info_df[["Code", "CoName"]].drop_duplicates().rename(columns={"CoName": "CompanyName"})
+    df = df.merge(companies, on="Code", how="left", validate="many_to_one")
     df["CompanyName"] = df["CompanyName"].fillna("")
 
     # Official actual valuations use TTM income and average shareholders' equity.
@@ -207,6 +211,7 @@ def screen():
     df = df.merge(valuation, on="Code", how="left", validate="many_to_one")
 
     result = df[
+        (df["Price"].notna()) &
         (df["PER"].notna()) & (df["PER"] > 0) & (df["PER"] <= PER_MAX) &
         (df["PBR"].notna()) & (df["PBR"] > 0) & (df["PBR"] <= PBR_MAX) &
         (df["ROE"].notna()) & (df["ROE"] >= ROE_MIN) &
